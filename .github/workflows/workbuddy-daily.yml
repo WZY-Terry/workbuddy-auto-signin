@@ -31,6 +31,9 @@ jobs:
     env:
       WORKBUDDY_AUTH: ${{ secrets.WORKBUDDY_AUTH }}
       FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
     steps:
       - uses: actions/checkout@v4
 
