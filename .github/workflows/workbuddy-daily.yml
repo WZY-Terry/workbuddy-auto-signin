@@ -1,0 +1,66 @@
+# WorkBuddy 每日签到 + Buddy 加油站（派猫猫），结果推送飞书
+#
+# 前置准备（一次性）：
+#   1. 本机运行 `python tools/export_token.py`，把输出的整行 JSON
+#      存为仓库 secret：WORKBUDDY_AUTH（token 失效后重跑导出脚本更新）
+#   2. 飞书群 → 设置 → 群机器人 → 添加「自定义机器人」，把 webhook 地址
+#      存为仓库 secret：FEISHU_WEBHOOK
+#
+# 安全说明：
+#   - 明文 token 只存在于 secret 和 runner 的临时文件（跑完即删），不进仓库、不打日志
+#   - signin.py 任何模式下都不会打印令牌
+#   - 接口全部复用 signin.py 内从真实请求抓取的端点（/v2/billing/meter/... 等）
+
+name: WorkBuddy daily signin
+
+on:
+  schedule:
+    - cron: '50 23 * * *'   # UTC 23:50 = 北京时间次日 07:50（GitHub cron 有分钟级延迟，属正常）
+  workflow_dispatch: {}      # 支持手动触发
+
+permissions: {}
+
+concurrency:
+  group: workbuddy-signin
+  cancel-in-progress: false
+
+jobs:
+  signin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WORKBUDDY_AUTH: ${{ secrets.WORKBUDDY_AUTH }}
+      FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run signin + growth
+        env:
+          WORKBUDDY_AUTH_FILE: /tmp/workbuddy-auth.json
+        run: |
+          PY="$(command -v python3)"          # 不写死解释器版本号
+          echo "interpreter: $PY"
+          umask 077
+          if [ -z "$WORKBUDDY_AUTH" ]; then
+            echo "::error::secret WORKBUDDY_AUTH 未配置（本机运行 tools/export_token.py 生成）"
+            exit 1
+          fi
+          printf '%s' "$WORKBUDDY_AUTH" > "$WORKBUDDY_AUTH_FILE"
+          set +e
+          "$PY" signin.py auto > run-result.json 2> run-stderr.txt
+          RC=$?
+          set -e
+          rm -f "$WORKBUDDY_AUTH_FILE"        # 明文凭据即用即删
+          echo "signin.py exit=$RC"
+          cat run-result.json
+          if [ -s run-stderr.txt ]; then
+            echo "--- stderr ---"
+            cat run-stderr.txt
+          fi
+
+      - name: Notify Feishu
+        if: always()
+        run: |
+          PY="$(command -v python3)"
+          # 通知脚本的退出码只取决于签到结果（猫猫失败不影响签到结论）
+          "$PY" tools/feishu_notify.py run-result.json
